@@ -449,13 +449,12 @@ app.post('/actualizar-membresia', async (req, res) => {
   const { id, nombre, meses, tipo } = req.body;
 
   try {
-
     const mesesNumero = parseInt(meses);
+    const precioPorMes = 125;
 
     // ======================================================
     // OBTENER MIEMBRO
     // ======================================================
-
     const { data: socio, error } = await supabase
       .from('miembros')
       .select('*')
@@ -472,11 +471,9 @@ app.post('/actualizar-membresia', async (req, res) => {
     // ======================================================
     // FECHA BASE
     // ======================================================
-
     let fechaBase = new Date();
 
     if (socio.fecha_vencimiento) {
-
       const vencimiento = new Date(socio.fecha_vencimiento);
 
       if (vencimiento > fechaBase) {
@@ -487,7 +484,6 @@ app.post('/actualizar-membresia', async (req, res) => {
     // ======================================================
     // OBTENER ÚLTIMO PAGO
     // ======================================================
-
     const { data: pagos } = await supabase
       .from('pagos')
       .select('*')
@@ -502,32 +498,20 @@ app.post('/actualizar-membresia', async (req, res) => {
     }
 
     // ======================================================
-    // COBRAR
+    // COBRAR / SUMAR
     // ======================================================
-
     if (tipo === 'sumar') {
 
-      // SUMAR DÍAS
-      fechaBase.setMonth(
-        fechaBase.getMonth() + mesesNumero
-      );
+      fechaBase.setMonth(fechaBase.getMonth() + mesesNumero);
 
-      // SUMAR DINERO
-      let nuevoMonto = montoActual + (mesesNumero * 125);
-
-      // ACTUALIZAR O CREAR PAGO
+      const nuevoMonto = montoActual + (mesesNumero * precioPorMes);
 
       if (pagos && pagos.length > 0) {
-
         await supabase
           .from('pagos')
-          .update({
-            monto: nuevoMonto
-          })
+          .update({ monto: nuevoMonto })
           .eq('id', pagos[0].id);
-
       } else {
-
         await supabase
           .from('pagos')
           .insert([{
@@ -535,18 +519,13 @@ app.post('/actualizar-membresia', async (req, res) => {
             monto: nuevoMonto,
             fecha_pago: new Date().toISOString()
           }]);
-
       }
-
-      // ACTUALIZAR MIEMBRO
 
       await supabase
         .from('miembros')
         .update({
           nombre,
-          fecha_vencimiento: fechaBase
-            .toISOString()
-            .split('T')[0]
+          fecha_vencimiento: fechaBase.toISOString().split('T')[0]
         })
         .eq('id', id);
 
@@ -554,55 +533,28 @@ app.post('/actualizar-membresia', async (req, res) => {
     }
 
     // ======================================================
-    // EDITAR
+    // EDITAR / REINICIAR (ARREGLADO)
     // ======================================================
-
     if (tipo === 'reiniciar') {
 
-      // meses actuales
-      let mesesActuales = Math.round(montoActual / 125);
+      // 🔥 ahora TODO depende de meses directo
+      const nuevoMonto = mesesNumero * precioPorMes;
 
-      // diferencia
-      let diferencia = mesesNumero - mesesActuales;
+      fechaBase = new Date();
+      fechaBase.setMonth(fechaBase.getMonth() + mesesNumero);
 
-      // AJUSTAR FECHA
-      fechaBase.setMonth(
-        fechaBase.getMonth() + diferencia
-      );
+      await supabase
+        .from('pagos')
+        .update({
+          monto: nuevoMonto
+        })
+        .eq('id', pagos?.[0]?.id);
 
-      // AJUSTAR DINERO
-      let nuevoMonto = montoActual + (diferencia * 125);
-
-      // nunca menos de 0
-      if (nuevoMonto < 0) {
-        nuevoMonto = 0;
-      }
-
-      // nunca vencimiento negativo
-      if (fechaBase < new Date()) {
-        fechaBase = new Date();
-      }
-
-      // actualizar pago
-      if (pagos && pagos.length > 0) {
-
-        await supabase
-          .from('pagos')
-          .update({
-            monto: nuevoMonto
-          })
-          .eq('id', pagos[0].id);
-
-      }
-
-      // actualizar miembro
       await supabase
         .from('miembros')
         .update({
           nombre,
-          fecha_vencimiento: fechaBase
-            .toISOString()
-            .split('T')[0]
+          fecha_vencimiento: fechaBase.toISOString().split('T')[0]
         })
         .eq('id', id);
 
@@ -612,15 +564,16 @@ app.post('/actualizar-membresia', async (req, res) => {
     res.json({ ok: false });
 
   } catch (e) {
-
     console.log(e);
 
     res.status(500).json({
       ok: false,
       mensaje: e.message
     });
-
   }
+});
+app.get("/health", (req, res) => {
+  res.status(200).send("ok");
 });
 app.listen(3000, () => {
   console.log('Servidor GYM listo en puerto 3000 🔥');
