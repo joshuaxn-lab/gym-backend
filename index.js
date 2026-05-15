@@ -233,6 +233,10 @@ app.post('/rutinas', async (req, res) => {
   const { nombre, descripcion } = req.body;
 
   try {
+    if (!nombre) {
+      return res.json({ ok: false, mensaje: "Nombre requerido" });
+    }
+
     const { data, error } = await supabase
       .from('rutinas')
       .insert([{ nombre, descripcion }])
@@ -244,7 +248,8 @@ app.post('/rutinas', async (req, res) => {
     res.json({ ok: true, rutina: data });
 
   } catch (e) {
-    res.status(500).json({ ok: false });
+    console.log("ERROR CREAR RUTINA:", e.message);
+    res.status(500).json({ ok: false, mensaje: e.message });
   }
 });
 
@@ -290,17 +295,23 @@ app.post('/rutinas/asignar', async (req, res) => {
   const { miembro_id, rutina_id } = req.body;
 
   try {
-    await supabase
+    if (!miembro_id || !rutina_id) {
+      return res.json({ ok: false, mensaje: "Faltan datos" });
+    }
+
+    const { error } = await supabase
       .from('miembro_rutina')
       .insert([{ miembro_id, rutina_id }]);
+
+    if (error) throw error;
 
     res.json({ ok: true });
 
   } catch (e) {
-    res.status(500).json({ ok: false });
+    console.log("ERROR ASIGNAR:", e.message);
+    res.status(500).json({ ok: false, mensaje: e.message });
   }
 });
-
 // ======================================================
 // 🧠 RUTINA SEMANAL AUTOMÁTICA (NUEVO PRO)
 // ======================================================
@@ -366,24 +377,23 @@ app.post('/rutinas/crear-semanal', async (req, res) => {
   }
 });
 
-app.get('/mis-rutinas/:miembro_id', async (req, res) => {
+aapp.get('/mis-rutinas/:miembro_id', async (req, res) => {
   const { miembro_id } = req.params;
- 
+
   try {
-    // 1. Obtener rutinas asignadas
     const { data: asignadas, error: e1 } = await supabase
       .from('miembro_rutina')
       .select('rutina_id')
       .eq('miembro_id', miembro_id);
- 
+
     if (e1) throw e1;
+
     if (!asignadas || asignadas.length === 0) {
       return res.json({ ok: true, rutinas: [] });
     }
- 
+
     const rutinaIds = asignadas.map(r => r.rutina_id);
- 
-    // 2. Cargar cada rutina con dias y ejercicios
+
     const rutinas = await Promise.all(
       rutinaIds.map(async (rid) => {
         const { data: rutina } = await supabase
@@ -391,33 +401,37 @@ app.get('/mis-rutinas/:miembro_id', async (req, res) => {
           .select('*')
           .eq('id', rid)
           .single();
- 
-        const { data: dias } = await supabase
+
+        const { data: dias, error: e2 } = await supabase
           .from('rutina_dias')
           .select('*')
           .eq('rutina_id', rid)
           .order('id', { ascending: true });
- 
+
+        if (e2) throw e2;
+
         const diasConEjercicios = await Promise.all(
           (dias || []).map(async (dia) => {
-            const { data: ejercicios } = await supabase
+            const { data: ejercicios, error: e3 } = await supabase
               .from('rutina_ejercicios')
               .select('*')
               .eq('dia_id', dia.id)
               .order('id', { ascending: true });
- 
+
+            if (e3) throw e3;
+
             return { ...dia, ejercicios: ejercicios || [] };
           })
         );
- 
+
         return { ...rutina, dias: diasConEjercicios };
       })
     );
- 
+
     res.json({ ok: true, rutinas });
- 
+
   } catch (e) {
-    console.log('Error rutinas:', e.message);
+    console.log('ERROR MIS RUTINAS:', e.message);
     res.status(500).json({ ok: false, mensaje: e.message });
   }
 });
