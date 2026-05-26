@@ -377,7 +377,7 @@ app.post('/rutinas/crear-semanal', async (req, res) => {
   }
 });
 
-aapp.get('/mis-rutinas/:miembro_id', async (req, res) => {
+ app.get('/mis-rutinas/:miembro_id', async (req, res) => {
   const { miembro_id } = req.params;
 
   try {
