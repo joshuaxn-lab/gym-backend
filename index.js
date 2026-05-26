@@ -227,215 +227,6 @@ app.get('/ingresos-mes', async (req, res) => {
 
 
 // ======================================================
-// 🏋️ RUTINAS BASE
-// ======================================================
-app.post('/rutinas', async (req, res) => {
-  const { nombre, descripcion } = req.body;
-
-  try {
-    if (!nombre) {
-      return res.json({ ok: false, mensaje: "Nombre requerido" });
-    }
-
-    const { data, error } = await supabase
-      .from('rutinas')
-      .insert([{ nombre, descripcion }])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.json({ ok: true, rutina: data });
-
-  } catch (e) {
-    console.log("ERROR CREAR RUTINA:", e.message);
-    res.status(500).json({ ok: false, mensaje: e.message });
-  }
-});
-
-app.post('/rutinas/dias', async (req, res) => {
-  const { rutina_id, dia } = req.body;
-
-  try {
-    const { data, error } = await supabase
-      .from('rutina_dias')
-      .insert([{ rutina_id, dia }])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.json({ ok: true, dia: data });
-
-  } catch (e) {
-    res.status(500).json({ ok: false });
-  }
-});
-
-app.post('/rutinas/ejercicios', async (req, res) => {
-  const { dia_id, nombre, musculo, series, repeticiones, peso } = req.body;
-
-  try {
-    const { data, error } = await supabase
-      .from('rutina_ejercicios')
-      .insert([{ dia_id, nombre, musculo, series, repeticiones, peso }])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.json({ ok: true, ejercicio: data });
-
-  } catch (e) {
-    res.status(500).json({ ok: false });
-  }
-});
-
-app.post('/rutinas/asignar', async (req, res) => {
-  const { miembro_id, rutina_id } = req.body;
-
-  try {
-    if (!miembro_id || !rutina_id) {
-      return res.json({ ok: false, mensaje: "Faltan datos" });
-    }
-
-    const { error } = await supabase
-      .from('miembro_rutina')
-      .insert([{ miembro_id, rutina_id }]);
-
-    if (error) throw error;
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    console.log("ERROR ASIGNAR:", e.message);
-    res.status(500).json({ ok: false, mensaje: e.message });
-  }
-});
-// ======================================================
-// 🧠 RUTINA SEMANAL AUTOMÁTICA (NUEVO PRO)
-// ======================================================
-app.post('/rutinas/crear-semanal', async (req, res) => {
-  const { nombre } = req.body;
-
-  try {
-    const { data: rutina, error } = await supabase
-      .from('rutinas')
-      .insert([{ nombre, descripcion: "Split semanal automático" }])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    const rutina_id = rutina.id;
-
-    const crearDia = async (dia, ejercicios) => {
-      const { data: d } = await supabase
-        .from('rutina_dias')
-        .insert([{ rutina_id, dia }])
-        .select()
-        .single();
-
-      for (let e of ejercicios) {
-        await supabase.from('rutina_ejercicios').insert([{
-          dia_id: d.id,
-          ...e
-        }]);
-      }
-    };
-
-    const lunes = [
-      { nombre: "Press banca", musculo: "Pecho", series: 4, repeticiones: "10", peso: "40kg" },
-      { nombre: "Press militar", musculo: "Hombro", series: 4, repeticiones: "10", peso: "25kg" },
-      { nombre: "Fondos", musculo: "Tríceps", series: 3, repeticiones: "12", peso: "peso corporal" }
-    ];
-
-    const martes = [
-      { nombre: "Dominadas", musculo: "Espalda", series: 4, repeticiones: "10", peso: "peso corporal" },
-      { nombre: "Remo con barra", musculo: "Espalda", series: 4, repeticiones: "10", peso: "40kg" },
-      { nombre: "Curl bíceps", musculo: "Bíceps", series: 3, repeticiones: "12", peso: "15kg" }
-    ];
-
-    const miercoles = [
-      { nombre: "Sentadilla", musculo: "Pierna", series: 4, repeticiones: "10", peso: "60kg" },
-      { nombre: "Prensa", musculo: "Pierna", series: 4, repeticiones: "12", peso: "120kg" },
-      { nombre: "Abdominales", musculo: "Abdomen", series: 4, repeticiones: "20", peso: "peso corporal" }
-    ];
-
-    await crearDia("Lunes", lunes);
-    await crearDia("Martes", martes);
-    await crearDia("Miércoles", miercoles);
-
-    await crearDia("Jueves", lunes);
-    await crearDia("Viernes", martes);
-    await crearDia("Sábado", miercoles);
-
-    res.json({ ok: true, rutina_id });
-
-  } catch (e) {
-    res.status(500).json({ ok: false, mensaje: e.message });
-  }
-});
-
- app.get('/mis-rutinas/:miembro_id', async (req, res) => {
-  const { miembro_id } = req.params;
-
-  try {
-    const { data: asignadas, error: e1 } = await supabase
-      .from('miembro_rutina')
-      .select('rutina_id')
-      .eq('miembro_id', miembro_id);
-
-    if (e1) throw e1;
-
-    if (!asignadas || asignadas.length === 0) {
-      return res.json({ ok: true, rutinas: [] });
-    }
-
-    const rutinaIds = asignadas.map(r => r.rutina_id);
-
-    const rutinas = await Promise.all(
-      rutinaIds.map(async (rid) => {
-        const { data: rutina } = await supabase
-          .from('rutinas')
-          .select('*')
-          .eq('id', rid)
-          .single();
-
-        const { data: dias, error: e2 } = await supabase
-          .from('rutina_dias')
-          .select('*')
-          .eq('rutina_id', rid)
-          .order('id', { ascending: true });
-
-        if (e2) throw e2;
-
-        const diasConEjercicios = await Promise.all(
-          (dias || []).map(async (dia) => {
-            const { data: ejercicios, error: e3 } = await supabase
-              .from('rutina_ejercicios')
-              .select('*')
-              .eq('dia_id', dia.id)
-              .order('id', { ascending: true });
-
-            if (e3) throw e3;
-
-            return { ...dia, ejercicios: ejercicios || [] };
-          })
-        );
-
-        return { ...rutina, dias: diasConEjercicios };
-      })
-    );
-
-    res.json({ ok: true, rutinas });
-
-  } catch (e) {
-    console.log('ERROR MIS RUTINAS:', e.message);
-    res.status(500).json({ ok: false, mensaje: e.message });
-  }
-});
-// ======================================================
 // 🚀 SERVER
 // ======================================================
 // ======================================================
@@ -551,7 +342,6 @@ app.post('/actualizar-membresia', async (req, res) => {
     // ======================================================
     if (tipo === 'reiniciar') {
 
-      // 🔥 ahora TODO depende de meses directo
       const nuevoMonto = mesesNumero * precioPorMes;
 
       fechaBase = new Date();
@@ -586,9 +376,13 @@ app.post('/actualizar-membresia', async (req, res) => {
     });
   }
 });
+
 app.get("/health", (req, res) => {
   res.status(200).send("ok");
 });
-app.listen(3000, () => {
-  console.log('Servidor GYM listo en puerto 3000 🔥');
+
+// 🔥 Configuración dinámica de puerto adaptada para Render
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Servidor GYM listo en puerto ${PORT} 🔥`);
 });
